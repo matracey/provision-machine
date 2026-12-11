@@ -54,6 +54,49 @@ Describe 'DSC configuration selection' {
     }
 }
 
+Describe 'WSL execution context' {
+    BeforeAll {
+        $tokens = $errors = $null
+        $launcher = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PSScriptRoot 'Apply-Configuration.ps1'), [ref]$tokens, [ref]$errors)
+        $assignment = $launcher.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left.Extent.Text -eq '$userModules'
+        }, $true)
+        $script:userModules = @($assignment.Right.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.StringConstantExpressionAst]
+        }, $true) | ForEach-Object Value)
+    }
+
+    It 'runs WSL elevated and leaves user packages unelevated for <Context>' -ForEach @(
+        @{ Context = 'work' }
+        @{ Context = 'personal' }
+    ) {
+        $manifest = Join-Path $PSScriptRoot "..\winget\$Context.winget"
+        $selection = Split-DscConfigurationModules -Path $manifest -Executable $executable `
+            -UserModules $userModules
+        $selection.User | Should -Contain 'packages-common.dsc.yaml'
+        $selection.User | Should -Contain "packages-$Context.dsc.yaml"
+        $elevated = Get-DscConfiguration -Path $manifest -Executable $executable `
+            -Only $selection.Elevated
+        $user = Get-DscConfiguration -Path $manifest -Executable $executable -Only $selection.User
+        foreach ($phase in @(
+            @{ Configuration = $elevated; Expected = 1 }
+            @{ Configuration = $user; Expected = 0 }
+        )) {
+            $packages = @(
+                foreach ($include in $phase.Configuration.resources) {
+                    $document = Read-DscDocument -Path $include.properties.configurationFile -Executable $executable
+                    $document.resources | Where-Object { $_.type -eq 'Microsoft.WinGet/Package' -and $_.properties.id -eq 'Microsoft.WSL' }
+                }
+            )
+            $packages.Count | Should -Be $phase.Expected
+        }
+    }
+}
+
 Describe 'DSC result interpretation' {
     It 'finds drift inside nested Include results' {
         Test-DscDrift @(@{ result = @(@{ result = @{ inDesiredState = $false } }) }) | Should -BeTrue

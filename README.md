@@ -30,6 +30,8 @@ Replace `-Work` with `-Personal` for a personal machine. Omit both switches to c
 
 The Work and Personal commands run user-context package resources first, then automatically elevate only machine-level resources. The launcher uses `gsudo` when available and otherwise displays a standard UAC prompt. Do not start the full configuration from an already-elevated shell because WinGet user-context installers reject administrator execution.
 
+WSL is installed by the elevated `windows-features.dsc.yaml` module alongside its Windows prerequisites because its packaged service requires administrator privileges (`0x80073D28` otherwise). A full run includes it automatically; when selecting only package modules, add `windows-features.dsc.yaml` if you also want to install or update WSL.
+
 > [!WARNING]
 > A full run changes Windows settings, including Defender exclusions, remote access, and file sharing. User settings apply to the account running the launcher. UAC changes are skipped by default.
 

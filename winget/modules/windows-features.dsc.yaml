@@ -25,10 +25,20 @@ resources:
         - featureName: Client-ProjFS
           state: Installed
           enableAll: true
+  - name: Install Windows Subsystem for Linux
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Windows Subsystem for Linux
+      module: "Microsoft.WinGet"
+    properties:
+      id: "Microsoft.WSL"
+      source: winget
+      acceptAgreements: true
   - name: Set WSL default version to 2
     type: Microsoft.DSC.Transitional/RunCommandOnSet
     dependsOn:
       - "[resourceId('Microsoft.Windows/WindowsFeatureList','Windows Optional Features')]"
+      - "[resourceId('Microsoft.WinGet/Package','Install Windows Subsystem for Linux')]"
     properties:
       executable: wsl.exe
       arguments:

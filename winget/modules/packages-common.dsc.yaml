@@ -227,15 +227,6 @@ resources:
     id: "Microsoft.WindowsTerminal.Preview"
     source: winget
     acceptAgreements: true
-- name: Install Windows Subsystem for Linux
-  type: Microsoft.WinGet/Package
-  metadata:
-    description: Install Windows Subsystem for Linux
-    module: "Microsoft.WinGet"
-  properties:
-    id: "Microsoft.WSL"
-    source: winget
-    acceptAgreements: true
 - name: Install Mozilla Firefox
   type: Microsoft.WinGet/Package
   metadata:

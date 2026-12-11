@@ -54,6 +54,58 @@ Describe 'DSC configuration selection' {
     }
 }
 
+Describe 'DSC module failure isolation' {
+    BeforeEach {
+        $script:moduleLogs = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Mock Get-DscConfiguration { @{ resources = @(@{ name = $Only[0] }) } }
+        Mock Invoke-DscConfiguration {
+            if ($Configuration.resources[0].name -eq 'broken.dsc.yaml') { throw 'Fixture resource failed.' }
+            [pscustomobject]@{
+                Status = if ($Operation -eq 'test') { 'DRIFT' } else { 'OK' }
+                ExitCode = if ($Operation -eq 'test') { 2 } else { 0 }
+                ResultPath = Join-Path $LogRoot 'result.json'
+            }
+        }
+        Mock Write-Warning {}
+    }
+
+    It 'continues after failure and persists all outcomes with failure taking precedence over drift' {
+        $result = Invoke-DscConfigurationModules -Path fixture.winget -Executable $executable `
+            -Modules broken.dsc.yaml, healthy.dsc.yaml -Operation test -LogRoot $moduleLogs
+        $result.ExitCode | Should -Be 1
+        $result.Modules.Module | Should -Be @('broken.dsc.yaml', 'healthy.dsc.yaml')
+        $result.Modules.Status | Should -Be @('FAILED', 'DRIFT')
+        $summary = Get-Content -LiteralPath $result.ResultPath -Raw | ConvertFrom-Json
+        $summary[0].Error | Should -Be 'Fixture resource failed.'
+        $summary[1].Status | Should -Be 'DRIFT'
+        Should -Invoke Write-Warning -ParameterFilter { $Message -like '*broken.dsc.yaml*' } -Times 2 -Exactly
+    }
+
+    It 'continues when loading an individual module fails' {
+        Mock Get-DscConfiguration {
+            if ($Only[0] -eq 'broken.dsc.yaml') { throw 'Invalid module.' }
+            @{ resources = @(@{ name = $Only[0] }) }
+        }
+        $result = Invoke-DscConfigurationModules -Path fixture.winget -Executable $executable `
+            -Modules broken.dsc.yaml, healthy.dsc.yaml -Operation set -LogRoot $moduleLogs
+        $result.Modules.Status | Should -Be @('FAILED', 'OK')
+        $result.ExitCode | Should -Be 1
+        Should -Invoke Invoke-DscConfiguration -Times 1 -Exactly
+    }
+
+    It 'preserves success and drift exit codes and forwards preview' {
+        $result = Invoke-DscConfigurationModules -Path fixture.winget -Executable $executable `
+            -Modules healthy.dsc.yaml -Operation set -LogRoot $moduleLogs -Preview
+        $result.ExitCode | Should -Be 0
+        Should -Invoke Invoke-DscConfiguration -Times 1 -Exactly -ParameterFilter { $Preview }
+        @(Get-Content -LiteralPath $result.ResultPath -Raw | ConvertFrom-Json).Count | Should -Be 1
+        $result = Invoke-DscConfigurationModules -Path fixture.winget -Executable $executable `
+            -Modules healthy.dsc.yaml -Operation test -LogRoot $moduleLogs
+        $result.ExitCode | Should -Be 2
+        Should -Invoke Write-Warning -Times 0
+    }
+}
+
 Describe 'WSL execution context' {
     BeforeAll {
         $tokens = $errors = $null

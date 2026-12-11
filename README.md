@@ -35,7 +35,9 @@ WSL is installed by the elevated `windows-features.dsc.yaml` module alongside it
 > [!WARNING]
 > A full run changes Windows settings, including Defender exclusions, remote access, and file sharing. User settings apply to the account running the launcher. UAC changes are skipped by default.
 
-Logs are saved under `sweep-logs\apply-<timestamp>-<context>-<operation>`. Restart if an installer requests it; browser-default and taskbar policies take effect at sign-in.
+The launcher runs modules independently: a failed module produces a warning but does not stop later modules or prevent the elevated phase from running. DSC still controls dependencies within each module, so a failed module may leave resources unapplied. Prerequisite, configuration-selection, and elevation failures remain fatal.
+
+Logs are saved under `sweep-logs\apply-<timestamp>-<context>-<operation>-<phase>`, with per-module `result.json` and `trace.log` files and a phase-level `summary.json` listing outcomes and errors. The final exit code is `1` if any module failed, otherwise `2` for test-mode drift or `0` for success. Fix the reported errors and rerun as needed. Restart if an installer requests it; browser-default and taskbar policies take effect at sign-in.
 
 ### Select what to apply
 

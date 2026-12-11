@@ -75,6 +75,55 @@ function Split-DscConfigurationModules {
     }
 }
 
+function Invoke-DscConfigurationModules {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Executable,
+        [Parameter(Mandatory)][string[]]$Modules,
+        [Parameter(Mandatory)][ValidateSet('get', 'test', 'set')][string]$Operation,
+        [Parameter(Mandatory)][string]$LogRoot,
+        [switch]$Preview
+    )
+
+    New-Item -ItemType Directory -Path $LogRoot -Force -ErrorAction Stop | Out-Null
+    $results = @(
+        foreach ($module in $Modules) {
+            $moduleLogs = Join-Path $LogRoot $module
+            try {
+                $configuration = Get-DscConfiguration -Path $Path -Executable $Executable -Only $module -Skip @()
+                $result = Invoke-DscConfiguration -Executable $Executable -Configuration $configuration `
+                    -Operation $Operation -LogRoot $moduleLogs -Preview:$Preview
+                Write-Host "$module $($result.Status): $($result.ResultPath)"
+                [pscustomobject]@{
+                    Module = $module; Status = $result.Status; ExitCode = $result.ExitCode
+                    LogRoot = $moduleLogs; Error = $null
+                }
+            } catch {
+                $message = $_.Exception.Message
+                Write-Warning "$module FAILED: $message Continuing with the next module."
+                [pscustomobject]@{
+                    Module = $module; Status = 'FAILED'; ExitCode = 1
+                    LogRoot = $moduleLogs; Error = $message
+                }
+            }
+        }
+    )
+    $exitCode = if (1 -in $results.ExitCode) { 1 } elseif (2 -in $results.ExitCode) { 2 } else { 0 }
+    $summaryPath = Join-Path $LogRoot 'summary.json'
+    ConvertTo-Json -InputObject $results -Depth 10 |
+        Set-Content -LiteralPath $summaryPath -Encoding utf8 -ErrorAction Stop
+    if ($exitCode -eq 1) {
+        Write-Warning "Failed modules: $(($results | Where-Object Status -EQ FAILED).Module -join ', '). See $summaryPath."
+    }
+    [pscustomobject]@{
+        Status = if ($exitCode -eq 1) { 'FAILED' } elseif ($exitCode -eq 2) { 'DRIFT' } else { 'OK' }
+        ExitCode = $exitCode
+        ResultPath = $summaryPath
+        Modules = $results
+    }
+}
+
 function Save-DscBundle {
     param(
         [Parameter(Mandatory)][string]$Directory,

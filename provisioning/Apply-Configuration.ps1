@@ -117,15 +117,13 @@ try {
             [Parameter(Mandatory)][string]$Phase
         )
         if ($Modules.Count -eq 0) { return $null }
-        $configuration = Get-DscConfiguration -Path $configPath -Executable $DscExePath `
-            -Only $Modules -Skip @()
         $previous = Enter-DscRuntime -Executable $DscExePath `
             -ConfigurationRoot (Split-Path (Resolve-Path $configPath).Path) -Context $context
         try {
             $runName = "apply-$(Get-Date -Format 'yyyyMMdd-HHmmssfff')-$context-$operation-$Phase"
             $logRoot = Join-Path $PSScriptRoot "..\sweep-logs\$runName"
-            $result = Invoke-DscConfiguration -Executable $DscExePath -Configuration $configuration `
-                -Operation $operation -LogRoot $logRoot -Preview:$Preview
+            $result = Invoke-DscConfigurationModules -Path $configPath -Executable $DscExePath `
+                -Modules $Modules -Operation $operation -LogRoot $logRoot -Preview:$Preview
             Write-Host "$Phase $($result.Status): $($result.ResultPath)"
             return $result
         } finally {
@@ -151,7 +149,10 @@ try {
         Write-Host 'Requesting administrator access for machine-level resources...' -ForegroundColor Yellow
         $elevatedExitCode = Invoke-ElevatedScript -Path $PSCommandPath -BoundParameters $elevatedParameters
     }
-    if ($elevatedExitCode -notin @(0, 2)) { exit $elevatedExitCode }
+    if (($userResult -and $userResult.ExitCode -eq 1) -or $elevatedExitCode -notin @(0, 2)) {
+        Write-Warning 'Provisioning completed with failures. Review the phase summaries above; successful modules were not rolled back.'
+        exit 1
+    }
     if (($userResult -and $userResult.ExitCode -eq 2) -or $elevatedExitCode -eq 2) { exit 2 }
     exit 0
 } finally {
